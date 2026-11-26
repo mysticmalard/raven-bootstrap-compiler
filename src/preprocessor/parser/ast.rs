@@ -56,5 +56,7 @@ pub enum Stmt<'src> {
         name: Token<'src>,
         params: Vec<Param<'src>>,
         body: Option<CodeBlock<'src>>,
-    }
+    },
+    StructDef(Token<'src>, Vec<Param<'src>>),
+    WrapperDef(Token<'src>, Vec<Expr<'src>>),
 }

@@ -9,7 +9,8 @@ enum ParseErrorKind<'src> {
     EXPECTEDIDENT,
     EXPECTEDATOM,
     ExpectedToken(Token<'src>),
-    ExpectedMulti(Vec<Token<'src>>)
+    ExpectedMulti(Vec<Token<'src>>),
+    ExpectedMultiOrAtom(Vec<Token<'src>>)
 }
 
 #[derive(Debug, Clone)]
@@ -53,6 +54,10 @@ impl<'src> Parser<'src> {
     fn expected_tokens_error(&self, acceptable: &[Token<'src>], token: Token<'src>) -> ParseError<'src> {
         self.emit_error(ParseErrorKind::ExpectedMulti(acceptable.to_vec()), Some(token))
     }
+
+    fn expected_tokens_or_atom_error(&self, acceptable: &[Token<'src>], token: Token<'src>) -> ParseError<'src> {
+        self.emit_error(ParseErrorKind::ExpectedMultiOrAtom(acceptable.to_vec()), Some(token))
+    }
 }
 
 impl<'src> Parser<'src> {
@@ -64,8 +69,9 @@ impl<'src> Parser<'src> {
         self.lexer.peek().ok_or_else(|| self.emit_end_of_file())
     }
 
-    fn peeking_next_token(&mut self, accept: impl FnOnce(&Token<'src>) -> bool) -> Option<Token<'src>> {
-        self.lexer.peeking_next(accept)
+    fn peeking_next_token(&mut self, accept: impl FnOnce(&Token<'src>) -> bool) -> PR<'src, Option<Token<'src>>> {
+        self.peek_token()?;
+        Ok(self.lexer.peeking_next(accept))
     }
 }
 
@@ -93,19 +99,20 @@ impl<'src> Parser<'src> {
     }
 
     fn expect_tokens_or_else<'a>(&'a mut self, tokens: &[Token<'src>]) -> PR<'src, Option<Token<'src>>> {
-        self.peek_token()?;
-        Ok(self.peeking_next_token(|token| tokens.contains(token)))
+        self.peeking_next_token(|token| tokens.contains(token))
     }
 
-    fn expect_atoms_or_else(&mut self, tokens: &[Token<'src>]) -> PR<'src, Option<Token<'src>>> {
-        Ok(match self.expect_tokens_or_else(tokens)? {
-            token @ Some(_) => token,
-            None => self.peeking_next_token(|token| token.is_atom())
-        })
+    fn expect_tokens_or_atom(&mut self, tokens: &[Token<'src>]) -> PR<'src, Token<'src>> {
+        let token = self.next_token()?;
+        if token.is_atom() || tokens.contains(&token) {
+            Ok(token)
+        } else {
+            Err(self.expected_tokens_or_atom_error(tokens, token))
+        }
     }
 
     fn expect_tokens_consume(&mut self, expectation: Token<'src>, acceptable: &[Token<'src>]) -> PR<'src, bool> {
-        self.peeking_next_token(|token| *token == expectation)
+        self.peeking_next_token(|token| *token == expectation)?
             .map_or_else(
                 || {
                     let token = self.peek_token()?;
@@ -295,20 +302,19 @@ impl<'src> Parser<'src> {
     }
 
     fn build_expr_leaf(&mut self) -> PR<'src, Expr<'src>> {
-        Ok(match self.expect_atoms_or_else(&[OPEN_BRACKETS, CTRL_FLOW_GEN, CTRL_FLOW_KWDS].concat())? {
-            Some(atom @
+        Ok(match self.expect_tokens_or_atom(&[OPEN_BRACKETS, CTRL_FLOW_GEN, CTRL_FLOW_KWDS].concat())? {
+            atom @
                 ( Token::Ident(_)
                 | Token::Char(_)
                 | Token::Literal(_)
-                | Token::Number(_))) => Expr::Atom(atom),
-            Some(bracket @ (Token::LANGLE | Token::LBRACKET)) => {
+                | Token::Number(_)) => Expr::Atom(atom),
+            bracket @ (Token::LANGLE | Token::LBRACKET) => {
                 Expr::List(bracket, self.build_call_args(bracket.get_closer().unwrap())?)
             },
-            Some(Token::LBRACE) => self.build_set()?,
-            Some(Token::LPAREN) => self.build_group_or_list()?,
-            Some(kwd) if CTRL_FLOW_GEN.contains(&kwd) => Expr::Phrase(self.build_clause(kwd)?),
-            Some(kwd) if CTRL_FLOW_KWDS.contains(&kwd) => Expr::Ctrl(kwd),
-            None => todo!(),
+            Token::LBRACE => self.build_set()?,
+            Token::LPAREN => self.build_group_or_list()?,
+            kwd if CTRL_FLOW_GEN.contains(&kwd) => Expr::Phrase(self.build_clause(kwd)?),
+            kwd if CTRL_FLOW_KWDS.contains(&kwd) => Expr::Ctrl(kwd),
             _ => unreachable!()
         })
     }
@@ -445,6 +451,23 @@ impl<'src> Parser<'src> {
         Ok(Stmt::FnDef { ftype, name, params, body })
     }
 
+    fn build_struct_def(&mut self) -> PR<'src, Stmt<'src>> {
+        let name = self.expect_ident()?;
+
+        Ok(if let Some(mems) = {
+            self.expect_tokens_consume(Token::LBRACE, &[Token::LPAREN])?
+                .then(|| self.build_params(Token::RBRACE))
+                .transpose()?
+        } {
+            Stmt::StructDef(name, mems)
+        } else {
+            self.expect_token(Token::LPAREN)?;
+            let stmt = Stmt::WrapperDef(name, self.build_call_args(Token::RPAREN)?);
+            self.expect_token(Token::SEMI)?;
+            stmt
+        })
+    }
+
     fn build_stmt_or_expr(&mut self, closer: Option<Token<'src>>) -> PR<'src, Result<Stmt<'src>, Expr<'src>>> {
         let closers = if let Some(closer) = closer {
             (&[Token::SEMI, closer]) as &[Token<'src>]
@@ -478,7 +501,8 @@ impl<'src> Parser<'src> {
     fn build_stmt(&mut self) -> PR<'src, Stmt<'src>> {
         match self.expect_tokens_or_else(&[
             Token::API, Token::FN, Token::MACRO, Token::SHADER,
-            Token::IMPORT
+            Token::IMPORT,
+            Token::STRUCT,
         ])? {
             Some(ftype @
                 ( Token::API
@@ -487,6 +511,7 @@ impl<'src> Parser<'src> {
                 | Token::SHADER )
             ) => self.build_fn_decl(ftype),
             Some(Token::IMPORT) => Ok(Stmt::Import(self.build_call_args(Token::SEMI)?)),
+            Some(Token::STRUCT) => self.build_struct_def(),
             None => self.build_root_stmt(),
             _ => unreachable!()
         }
