@@ -1,0 +1,6 @@
+struct Foo {
+    member_1: i32,
+    member_2: u64
+}
+
+struct Bar(i32, i32);
