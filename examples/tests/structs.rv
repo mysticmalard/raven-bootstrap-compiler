@@ -4,3 +4,10 @@ struct Foo {
 }
 
 struct Bar(i32, i32);
+
+struct Thing {
+    stuff: struct {
+        mem1: bool,
+        mem2: u7
+    }
+}

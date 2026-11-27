@@ -451,23 +451,6 @@ impl<'src> Parser<'src> {
         Ok(Stmt::FnDef { ftype, name, params, body })
     }
 
-    fn build_struct_def(&mut self) -> PR<'src, Stmt<'src>> {
-        let name = self.expect_ident()?;
-
-        Ok(if let Some(mems) = {
-            self.expect_tokens_consume(Token::LBRACE, &[Token::LPAREN])?
-                .then(|| self.build_params(Token::RBRACE))
-                .transpose()?
-        } {
-            Stmt::StructDef(name, mems)
-        } else {
-            self.expect_token(Token::LPAREN)?;
-            let stmt = Stmt::WrapperDef(name, self.build_call_args(Token::RPAREN)?);
-            self.expect_token(Token::SEMI)?;
-            stmt
-        })
-    }
-
     fn build_stmt_or_expr(&mut self, closer: Option<Token<'src>>) -> PR<'src, Result<Stmt<'src>, Expr<'src>>> {
         let closers = if let Some(closer) = closer {
             (&[Token::SEMI, closer]) as &[Token<'src>]
@@ -495,6 +478,67 @@ impl<'src> Parser<'src> {
         Ok(match self.build_stmt_or_expr(None)? {
             Ok(stmt) => stmt,
             Err(expr) => { self.expect_token(Token::SEMI)?; Stmt::Expr(expr) }
+        })
+    }
+
+    fn build_member(&mut self) -> PR<'src, MemberType<'src>> {
+        Ok(match self.expect_tokens_or_else(&[Token::STRUCT, Token::ENUM])? {
+            Some(Token::STRUCT) => {
+                self.expect_token(Token::LBRACE)?;
+                MemberType::Struct(self.build_struct_body()?)
+            },
+            Some(Token::ENUM) => todo!(),
+            None => MemberType::Expr(self.build_expr(&[Token::COMMA, Token::RBRACE, Token::RPAREN])?),
+            _ => unreachable!()
+        })
+    }
+
+    fn build_struct_body(&mut self) -> PR<'src, Vec<(Token<'src>, Member<'src>)>> {
+        let mut members = Vec::new();
+
+        self.loop_over(
+            |me| me.continue_list(Token::COMMA, Token::RBRACE),
+            false,
+            &mut members,
+            |me, members| {
+                let is_pub = me.expect_tokens_consume(Token::PUB, &[])?;
+                let name = me.expect_ident()?;
+                me.expect_token(Token::COLON)?;
+                let mtype = me.build_member()?;
+                members.push((name, Member(is_pub, mtype)));
+                Ok(())
+            }
+        )?;
+
+        Ok(members)
+    }
+
+    fn build_wrapper_body(&mut self) -> PR<'src, Vec<Member<'src>>> {
+        let mut members = Vec::new();
+
+        self.loop_over(
+            |me| me.continue_list(Token::COMMA, Token::RPAREN),
+            false,
+            &mut members,
+            |me, members| {
+                let is_pub = me.expect_tokens_consume(Token::PUB, &[])?;
+                members.push(Member(is_pub, me.build_member()?));
+                Ok(())
+            }
+        )?;
+
+        self.expect_token(Token::SEMI)?;
+        Ok(members)
+    }
+
+    fn build_struct_def(&mut self) -> PR<'src, Stmt<'src>> {
+        let name = self.expect_ident()?;
+
+        Ok(if self.expect_tokens_consume(Token::LBRACE, &[Token::LPAREN])? {
+            Stmt::StructDef(name, self.build_struct_body()?)
+        } else {
+            self.expect_token(Token::LPAREN)?;
+            Stmt::WrapperDef(name, self.build_wrapper_body()?)
         })
     }
 

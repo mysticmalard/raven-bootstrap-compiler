@@ -48,6 +48,29 @@ pub struct Param<'src>(pub Expr<'src>, pub Option<Expr<'src>>);
 pub struct CodeBlock<'src>(pub Vec<Stmt<'src>>, pub Option<Box<Expr<'src>>>);
 
 #[derive(Debug, Clone)]
+pub enum MemberType<'src> {
+    Expr(Expr<'src>),
+    Struct(Vec<(Token<'src>, Member<'src>)>),
+    Enum(Vec<Variant<'src>>)
+}
+
+#[derive(Debug, Clone)]
+pub struct Member<'src>(pub bool, pub MemberType<'src>);
+
+#[derive(Debug, Clone)]
+pub enum VariantType<'src> {
+    UNIT,
+    Tuple(Vec<Member<'src>>),
+    Struct(Vec<(Token<'src>, Member<'src>)>)
+}
+
+#[derive(Debug, Clone)]
+pub struct Variant<'src> {
+    name: Token<'src>,
+    vtype: VariantType<'src>
+}
+
+#[derive(Debug, Clone)]
 pub enum Stmt<'src> {
     Expr(Expr<'src>),
     Import(Vec<Expr<'src>>),
@@ -57,6 +80,6 @@ pub enum Stmt<'src> {
         params: Vec<Param<'src>>,
         body: Option<CodeBlock<'src>>,
     },
-    StructDef(Token<'src>, Vec<Param<'src>>),
-    WrapperDef(Token<'src>, Vec<Expr<'src>>),
+    StructDef(Token<'src>, Vec<(Token<'src>, Member<'src>)>),
+    WrapperDef(Token<'src>, Vec<Member<'src>>),
 }
