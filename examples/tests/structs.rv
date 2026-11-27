@@ -11,3 +11,23 @@ struct Thing {
         mem2: u7
     }
 }
+
+enum Stmt {
+    Expr(Expr),
+    Import(Vec<Expr>),
+    FnDef {
+        ftype: Token,
+        name: Token,
+        params: Vec<Param>,
+        body: Option<CodeBlock>
+    }
+}
+
+struct Member {
+    is_pub: bool,
+    kind: enum {
+        Expr(Expr),
+        Struct(Vec<(Token, Member)>),
+        Enum(Vec<Variant>)
+    }
+}

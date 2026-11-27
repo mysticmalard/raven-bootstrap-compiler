@@ -487,7 +487,10 @@ impl<'src> Parser<'src> {
                 self.expect_token(Token::LBRACE)?;
                 MemberType::Struct(self.build_struct_body()?)
             },
-            Some(Token::ENUM) => todo!(),
+            Some(Token::ENUM) => {
+                self.expect_token(Token::LBRACE)?;
+                MemberType::Enum(self.build_enum_body()?)
+            },
             None => MemberType::Expr(self.build_expr(&[Token::COMMA, Token::RBRACE, Token::RPAREN])?),
             _ => unreachable!()
         })
@@ -527,7 +530,6 @@ impl<'src> Parser<'src> {
             }
         )?;
 
-        self.expect_token(Token::SEMI)?;
         Ok(members)
     }
 
@@ -538,15 +540,45 @@ impl<'src> Parser<'src> {
             Stmt::StructDef(name, self.build_struct_body()?)
         } else {
             self.expect_token(Token::LPAREN)?;
-            Stmt::WrapperDef(name, self.build_wrapper_body()?)
+            let stmt = Stmt::WrapperDef(name, self.build_wrapper_body()?);
+            self.expect_token(Token::SEMI)?;
+            stmt
         })
+    }
+
+    fn build_enum_body(&mut self) -> PR<'src, Vec<Variant<'src>>> {
+        let mut variants: Vec<Variant> = Vec::new();
+
+        self.loop_over(
+            |me| me.continue_list(Token::COMMA, Token::RBRACE),
+            false,
+            &mut variants,
+            |me, variants| Ok(variants.push({
+                let name = me.expect_ident()?;
+
+                let vtype: VariantType = if !me.check_for_tokens(&[Token::COMMA, Token::RBRACE])? {
+                    if me.expect_tokens_consume(Token::LPAREN, &[Token::LBRACE])? {
+                        VariantType::Tuple(me.build_wrapper_body()?)
+                    } else {
+                        me.expect_token(Token::LBRACE)?;
+                        VariantType::Struct(me.build_struct_body()?)
+                    }
+                } else {
+                    VariantType::UNIT
+                };
+
+                Variant { name, vtype }
+            }))
+        )?;
+
+        Ok(variants)
     }
 
     fn build_stmt(&mut self) -> PR<'src, Stmt<'src>> {
         match self.expect_tokens_or_else(&[
             Token::API, Token::FN, Token::MACRO, Token::SHADER,
             Token::IMPORT,
-            Token::STRUCT,
+            Token::STRUCT, Token::ENUM,
         ])? {
             Some(ftype @
                 ( Token::API
@@ -556,6 +588,12 @@ impl<'src> Parser<'src> {
             ) => self.build_fn_decl(ftype),
             Some(Token::IMPORT) => Ok(Stmt::Import(self.build_call_args(Token::SEMI)?)),
             Some(Token::STRUCT) => self.build_struct_def(),
+            Some(Token::ENUM) => {
+                let name = self.expect_ident()?;
+
+                self.expect_token(Token::LBRACE)?;
+                Ok(Stmt::EnumDef(name, self.build_enum_body()?))
+            },
             None => self.build_root_stmt(),
             _ => unreachable!()
         }

@@ -66,8 +66,8 @@ pub enum VariantType<'src> {
 
 #[derive(Debug, Clone)]
 pub struct Variant<'src> {
-    name: Token<'src>,
-    vtype: VariantType<'src>
+    pub name: Token<'src>,
+    pub vtype: VariantType<'src>
 }
 
 #[derive(Debug, Clone)]
@@ -82,4 +82,5 @@ pub enum Stmt<'src> {
     },
     StructDef(Token<'src>, Vec<(Token<'src>, Member<'src>)>),
     WrapperDef(Token<'src>, Vec<Member<'src>>),
+    EnumDef(Token<'src>, Vec<Variant<'src>>)
 }
