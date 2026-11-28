@@ -644,7 +644,7 @@ impl<'src> Parser<'src> {
         } else {
             self.expect_token(Token::LBRACE)?;
 
-            Stmt::SubModule(name, self.build_code_block()?)
+            Stmt::SubModule(name, self.build_stmt_block()?)
         })
     }
 

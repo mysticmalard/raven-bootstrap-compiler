@@ -93,6 +93,6 @@ pub enum Stmt<'src> {
     EnumDef(Token<'src>, Vec<Variant<'src>>),
     Use(UseTree<'src>),
     Mod(Vec<Token<'src>>),
-    SubModule(Token<'src>, CodeBlock<'src>),
+    SubModule(Token<'src>, Vec<Self>),
     Impl(Expr<'src>, Vec<Self>)
 }
