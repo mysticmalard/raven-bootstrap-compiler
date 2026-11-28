@@ -648,6 +648,29 @@ impl<'src> Parser<'src> {
         })
     }
 
+    fn build_impl(&mut self) -> PR<'src, Stmt<'src>> {
+        let name = self.build_expr(&[Token::LBRACE])?;
+
+        let stmts = self.build_stmt_block()?;
+        Ok(Stmt::Impl(name, stmts))
+    }
+
+    fn build_stmt_block(&mut self) -> PR<'src, Vec<Stmt<'src>>> {
+        let mut stmts = Vec::new();
+
+        self.loop_over(
+            |me| me.check_for_tokens(&[Token::RBRACE]).map(|b| !b),
+            false,
+            &mut stmts,
+            |me, stmts| {
+                stmts.push(me.build_stmt()?);
+                Ok(())
+            }
+        )?;
+
+        Ok(stmts)
+    }
+
     fn build_stmt(&mut self) -> PR<'src, Stmt<'src>> {
         match self.expect_tokens_or_else(&[
             Token::API, Token::FN, Token::MACRO, Token::SHADER,
@@ -655,6 +678,7 @@ impl<'src> Parser<'src> {
             Token::USE,
             Token::MOD,
             Token::STRUCT, Token::ENUM,
+            Token::IMPL,
         ])? {
             Some(ftype @
                 ( Token::API
@@ -672,6 +696,7 @@ impl<'src> Parser<'src> {
             },
             Some(Token::USE) => Ok(Stmt::Use(self.build_use()?)),
             Some(Token::MOD) => self.build_mod_stmt(),
+            Some(Token::IMPL) => self.build_impl(),
             None => self.build_root_stmt(),
             _ => unreachable!()
         }

@@ -94,4 +94,5 @@ pub enum Stmt<'src> {
     Use(UseTree<'src>),
     Mod(Vec<Token<'src>>),
     SubModule(Token<'src>, CodeBlock<'src>),
+    Impl(Expr<'src>, Vec<Self>)
 }
