@@ -71,6 +71,14 @@ pub struct Variant<'src> {
 }
 
 #[derive(Debug, Clone)]
+pub enum UseTree<'src> {
+    STAR,
+    Set(Vec<Self>),
+    Module(Token<'src>),
+    Chain(Token<'src>, Box<Self>)
+}
+
+#[derive(Debug, Clone)]
 pub enum Stmt<'src> {
     Expr(Expr<'src>),
     Import(Vec<Expr<'src>>),
@@ -82,5 +90,6 @@ pub enum Stmt<'src> {
     },
     StructDef(Token<'src>, Vec<(Token<'src>, Member<'src>)>),
     WrapperDef(Token<'src>, Vec<Member<'src>>),
-    EnumDef(Token<'src>, Vec<Variant<'src>>)
+    EnumDef(Token<'src>, Vec<Variant<'src>>),
+    Use(UseTree<'src>)
 }

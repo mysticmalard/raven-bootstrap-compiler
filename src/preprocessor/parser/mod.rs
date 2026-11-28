@@ -1,4 +1,17 @@
-use crate::preprocessor::lexer::{ACCESS_MODIFIERS, ACCESSORS, CLOSE_BRACKETS, CTRL_FLOW_GEN, CTRL_FLOW_KWDS, CTRL_FLOW_LONE, INFIXES, Lexer, OPEN_BRACKETS, POSTFIXES, PREFIXES, Token};
+use crate::preprocessor::lexer::{
+    ACCESS_MODIFIERS,
+    ACCESSORS,
+    CLOSE_BRACKETS,
+    CTRL_FLOW_GEN,
+    CTRL_FLOW_KWDS,
+    CTRL_FLOW_LONE,
+    INFIXES,
+    Lexer,
+    OPEN_BRACKETS,
+    POSTFIXES,
+    PREFIXES,
+    Token
+};
 
 pub mod ast;
 use ast::*;
@@ -574,10 +587,44 @@ impl<'src> Parser<'src> {
         Ok(variants)
     }
 
+    fn build_use(&mut self) -> PR<'src, UseTree<'src>> {
+        let name = self.expect_ident()?;
+
+        Ok(if !self.expect_tokens_consume(Token::SEMI, &[Token::DCOLON])? {
+            self.expect_token(Token::DCOLON)?;
+
+            UseTree::Chain(name, Box::new(match self.expect_tokens_or_else(&[Token::STAR, Token::LBRACE])? {
+                Some(Token::STAR) => UseTree::STAR,
+                Some(Token::LBRACE) => UseTree::Set({
+                    let mut mods = Vec::new();
+
+                    self.loop_over(
+                        |me| me.continue_list(Token::COMMA, Token::RBRACE),
+                        false,
+                        &mut mods,
+                        |me, mods| {
+                            mods.push(me.build_use()?);
+                            Ok(())
+                        }
+                    )?;
+
+                    mods
+                }),
+                None => {
+                    UseTree::Module(self.expect_ident()?)
+                },
+                _ => unreachable!()
+            }))
+        } else {
+            UseTree::Module(name)
+        })
+    }
+
     fn build_stmt(&mut self) -> PR<'src, Stmt<'src>> {
         match self.expect_tokens_or_else(&[
             Token::API, Token::FN, Token::MACRO, Token::SHADER,
             Token::IMPORT,
+            Token::USE,
             Token::STRUCT, Token::ENUM,
         ])? {
             Some(ftype @
@@ -594,6 +641,7 @@ impl<'src> Parser<'src> {
                 self.expect_token(Token::LBRACE)?;
                 Ok(Stmt::EnumDef(name, self.build_enum_body()?))
             },
+            Some(Token::USE) => Ok(Stmt::Use(self.build_use()?)),
             None => self.build_root_stmt(),
             _ => unreachable!()
         }
