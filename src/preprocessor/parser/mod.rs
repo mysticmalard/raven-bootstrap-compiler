@@ -611,7 +611,9 @@ impl<'src> Parser<'src> {
                     mods
                 }),
                 None => {
-                    UseTree::Module(self.expect_ident()?)
+                    let module = UseTree::Module(self.expect_ident()?);
+                    self.expect_token(Token::SEMI)?;
+                    module
                 },
                 _ => unreachable!()
             }))
@@ -620,11 +622,38 @@ impl<'src> Parser<'src> {
         })
     }
 
+    fn build_mod_stmt(&mut self) -> PR<'src, Stmt<'src>> {
+        let name = self.expect_ident()?;
+
+        Ok(if self.expect_tokens_consume(Token::SEMI, &[Token::COMMA, Token::LBRACE])? {
+            Stmt::Mod(Vec::from([name]))
+        } else if self.expect_tokens_consume(Token::COMMA, &[Token::LBRACE])? {
+            let mut mods = Vec::from([name]);
+
+            self.loop_over(
+                |me| me.continue_list(Token::COMMA, Token::SEMI),
+                false,
+                &mut mods,
+                |me, mods| {
+                    mods.push(me.expect_ident()?);
+                    Ok(())
+                }
+            )?;
+
+            Stmt::Mod(mods)
+        } else {
+            self.expect_token(Token::LBRACE)?;
+
+            Stmt::SubModule(name, self.build_code_block()?)
+        })
+    }
+
     fn build_stmt(&mut self) -> PR<'src, Stmt<'src>> {
         match self.expect_tokens_or_else(&[
             Token::API, Token::FN, Token::MACRO, Token::SHADER,
             Token::IMPORT,
             Token::USE,
+            Token::MOD,
             Token::STRUCT, Token::ENUM,
         ])? {
             Some(ftype @
@@ -642,6 +671,7 @@ impl<'src> Parser<'src> {
                 Ok(Stmt::EnumDef(name, self.build_enum_body()?))
             },
             Some(Token::USE) => Ok(Stmt::Use(self.build_use()?)),
+            Some(Token::MOD) => self.build_mod_stmt(),
             None => self.build_root_stmt(),
             _ => unreachable!()
         }

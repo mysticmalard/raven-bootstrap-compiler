@@ -91,5 +91,7 @@ pub enum Stmt<'src> {
     StructDef(Token<'src>, Vec<(Token<'src>, Member<'src>)>),
     WrapperDef(Token<'src>, Vec<Member<'src>>),
     EnumDef(Token<'src>, Vec<Variant<'src>>),
-    Use(UseTree<'src>)
+    Use(UseTree<'src>),
+    Mod(Vec<Token<'src>>),
+    SubModule(Token<'src>, CodeBlock<'src>),
 }
